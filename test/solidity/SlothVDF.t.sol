@@ -51,6 +51,8 @@ contract SlothVDFTest is Test {
         assertFalse(harness.verify(0, 2, 11, 4));
         assertFalse(harness.verify(11, 2, 11, 4));
         assertFalse(harness.verify(proof + 11, 2, 11, 4));
+        // Adding twice the modulus preserves both the square and the parity.
+        assertFalse(harness.verify(proof + 22, 2, 11, 4));
         assertFalse(harness.verify(type(uint256).max, 2, 11, 4));
         assertFalse(harness.verify(11 - proof, 2, 11, 4));
     }

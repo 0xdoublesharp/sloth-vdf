@@ -13,6 +13,7 @@ typechain
 /typechain-types
 
 /dist
+/.sloth/
 /sdk
 /out
 /broadcast

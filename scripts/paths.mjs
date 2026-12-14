@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-if (!existsSync('/Volumes/Scratch')) throw new Error('Mount /Volumes/Scratch before running project tools.');
-const checkout = `${basename(root)}-${createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 8)}`;
-export const build = join('/Volumes/Scratch/sloth-vdf/build', checkout);
-export const reports = join('/Volumes/Scratch/sloth-vdf/reports', checkout);
+// Only a shared output directory needs a separate namespace per checkout.
+const external = process.env.SLOTH_OUTPUT_ROOT;
+const output = external ? resolve(external) : join(root, '.sloth');
+const checkout = external
+  ? `${basename(root)}-${createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 8)}`
+  : '';
+export const build = join(output, 'build', checkout);
+export const reports = join(output, 'reports', checkout);
 for (const dir of [build, reports, join(build, 'tmp')]) mkdirSync(dir, { recursive: true });
 
 export function linkOutput(name, target) {

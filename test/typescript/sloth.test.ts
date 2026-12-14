@@ -82,6 +82,11 @@ describe('Sloth evaluation and verification', () => {
     expect(sloth.verifyBeacon(proof, 2n, PRIME, 1n)).toBe(false);
   });
 
+  it('rejects a noncanonical proof with identical parity and square', () => {
+    const proof = sloth.computeBeacon(2n, 11n, 4n);
+    expect(sloth.verifyBeacon(proof + 22n, 2n, 11n, 4n)).toBe(false);
+  });
+
   it('handles maximal uint256 seeds and reduces inputs modulo the prime', () => {
     for (const seed of [1n, 2n, (1n << 128n) - 1n, 1n << 128n, PRIME - 1n, LIMIT - 1n]) {
       const proof = sloth.computeBeacon(seed, PRIME, 5n);

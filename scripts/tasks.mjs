@@ -78,6 +78,17 @@ function buildPackage() {
   tsc(['--project', 'tsconfig.json', '--outDir', dist]);
   tsc(['--project', 'tsconfig.contracts.json', '--outDir', join(dist, 'contracts')]);
 }
+// The npm archive omits development sources. Keep links pinned to this release.
+function packageReadme(version) {
+  const source = `https://github.com/0xdoublesharp/sloth-vdf/blob/v${version}/`;
+  return readFileSync(join(root, 'README.md'), 'utf8').replace(
+    /\]\(((?:verification|scripts|\.github)\/[^)]+)\)/g,
+    (_, path) => {
+      if (!existsSync(join(root, path))) throw new Error(`Missing README target: ${path}`);
+      return `](${source}${path})`;
+    },
+  );
+}
 function checkPackage({ name, version }) {
   const tarball = join(build, 'packages', `${name.slice(1).replace('/', '-')}-${version}.tgz`);
   const consumer = mkdtempSync(join(env.TMPDIR, 'package-check-'));
@@ -86,6 +97,12 @@ function checkPackage({ name, version }) {
     const installed = join(consumer, 'node_modules', name);
     mkdirSync(installed, { recursive: true });
     run('tar', ['-xzf', tarball, '--strip-components=1', '-C', installed]);
+    if (!readFileSync(join(installed, 'LICENSE')).equals(readFileSync(join(root, 'LICENSE')))) {
+      throw new Error('Packaged license differs from the source.');
+    }
+    if (readFileSync(join(installed, 'README.md'), 'utf8') !== packageReadme(version)) {
+      throw new Error('Packaged README differs from the release documentation.');
+    }
     const files = readdirSync(join(installed, 'dist'), { recursive: true });
     if (files.some((file) => file.endsWith('.map'))) {
       throw new Error('Omit source maps pointing outside the published package.');
@@ -184,7 +201,8 @@ switch (task) {
     writeFileSync(join(staging, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     cpSync(join(build, 'dist'), join(staging, 'dist'), { recursive: true });
     cpSync(join(root, 'contracts'), join(staging, 'contracts'), { recursive: true });
-    cpSync(join(root, 'README.md'), join(staging, 'README.md'));
+    writeFileSync(join(staging, 'README.md'), packageReadme(manifest.version));
+    cpSync(join(root, 'LICENSE'), join(staging, 'LICENSE'));
     cpSync(join(root, 'CHANGELOG.md'), join(staging, 'CHANGELOG.md'));
     cpSync(join(root, 'sloth.svg'), join(staging, 'sloth.svg'));
     run('pnpm', ['pack', '--pack-destination', join(build, 'packages')], staging);

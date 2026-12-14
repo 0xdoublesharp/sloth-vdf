@@ -35,15 +35,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Mount disposable Scratch storage
-        run: |
-          sudo mkdir -p /Volumes/Scratch
-          sudo mount -t tmpfs -o size=2G tmpfs /Volumes/Scratch
-          sudo chown "$(id -u):$(id -g)" /Volumes/Scratch
-          mkdir -p /Volumes/Scratch/sloth-vdf/tmp /Volumes/Scratch/sloth-vdf/npm-cache
-          echo 'TMPDIR=/Volumes/Scratch/sloth-vdf/tmp' >> "$GITHUB_ENV"
-          echo 'NPM_CONFIG_CACHE=/Volumes/Scratch/sloth-vdf/npm-cache' >> "$GITHUB_ENV"
-
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

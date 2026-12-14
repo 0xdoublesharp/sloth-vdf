@@ -20,9 +20,9 @@ import { getRandomVDFv2Contract, RandomVDFv2Abi } from '../../sdk';
 import sloth from '../../src';
 
 const PRIME = (1n << 256n) - 189n;
-const build = process.env.SLOTH_BUILD_DIR!;
+const out = process.env.SLOTH_MATRIX_OUT ?? join(process.env.SLOTH_BUILD_DIR!, 'out');
 function artifact(source: string, contract: string): { abi: Abi; bytecode: { object: Hex } } {
-  return JSON.parse(readFileSync(join(build, 'out', source, `${contract}.json`), 'utf8'));
+  return JSON.parse(readFileSync(join(out, source, `${contract}.json`), 'utf8'));
 }
 async function unusedPort(): Promise<number> {
   const server = createServer();
@@ -45,7 +45,8 @@ describe('compiled Solidity and generated viem bindings on Anvil', () => {
   beforeAll(async () => {
     const port = await unusedPort();
     url = `http://127.0.0.1:${port}`;
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--silent', '--hardfork', 'paris']);
+    const hardfork = process.env.SLOTH_MATRIX_FORK ?? 'paris';
+    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--silent', '--hardfork', hardfork]);
     let startupError: Error | undefined;
     let output = '';
     anvil.on('error', (error) => {
@@ -93,6 +94,38 @@ describe('compiled Solidity and generated viem bindings on Anvil', () => {
     }
   });
 
+  const vectors = process.env.SLOTH_LEAN_VECTORS;
+  if (vectors) {
+    it('matches Lean evaluation and acceptance in TypeScript and compiled Solidity', async () => {
+      const contract = { address: harness, abi: harnessAbi };
+      for (const line of vectors.split('\n')) {
+        const [p, s, n, result, ...checks] = line.split(' ');
+        const args = [BigInt(s), BigInt(p), BigInt(n)] as const;
+        const compute = () => publicClient.readContract({ ...contract, functionName: 'compute', args });
+        if (result === '0') {
+          expect(() => sloth.computeBeacon(...args), line).toThrow(RangeError);
+          await expect(compute(), line).rejects.toThrow(/revert/i);
+        } else {
+          expect(sloth.computeBeacon(...args), line).toBe(BigInt(result));
+          expect(await compute(), line).toBe(BigInt(result));
+        }
+        expect(checks.length, line).toBeGreaterThan(0);
+        for (let i = 0; i < checks.length; i += 2) {
+          const candidate = BigInt(checks[i]);
+          expect(['true', 'false'], line).toContain(checks[i + 1]);
+          const accepted = checks[i + 1] === 'true';
+          expect(sloth.verifyBeacon(candidate, ...args), line).toBe(accepted);
+          const verified = await publicClient.readContract({
+            ...contract,
+            functionName: 'verify',
+            args: [candidate, ...args],
+          });
+          expect(verified, line).toBe(accepted);
+        }
+      }
+    });
+  }
+
   it('matches Solidity evaluation and verification for randomized inputs', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -120,10 +153,14 @@ describe('compiled Solidity and generated viem bindings on Anvil', () => {
     );
   });
 
-  it.each([
-    [1000n, 330_000n],
+  // The library supports older Solidity releases than the example contract.
+  if (process.env.SLOTH_MATRIX_LIBRARY_ONLY === '1') return;
+  const budgets: [bigint, bigint][] = [
+    [1_000n, 330_000n],
     [10_000n, 3_000_000n],
-  ])('settles one shared draw within the gas budget at %s rounds', async (rounds, gasBudget) => {
+  ];
+  if (process.env.SLOTH_MATRIX_OUT) budgets.push([1n, 60_000n], [5_000n, 1_550_000n]);
+  it.each(budgets)('settles one shared draw within the gas budget at %s rounds', async (rounds, gasBudget) => {
     const compiled = artifact('RandomVDFv2.sol', 'RandomVDFv2');
     const commitment = keccak256(stringToHex('locked draw and choices'));
     const hash = await wallet.deployContract({

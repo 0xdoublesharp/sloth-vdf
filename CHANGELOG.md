@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+The TypeScript API, Solidity contracts, generated bindings and proof format are unchanged from 0.1.0. Existing deployments need no migration.
+
+- Add [Lean and TLA+ proofs](README.md#formal-verification) for the Sloth arithmetic, fixed-width operations and draw lifecycle.
+- Add [deep validation](README.md#deep-validation) with an independent Python implementation, extended fuzz and invariant tests, mutation testing, symbolic execution and compiler and gas checks.
+- Make build and test paths portable. Include the MIT license and link to the matching verification sources from the packaged README.
+
 ## 0.1.0
 
 ### Migrating the example

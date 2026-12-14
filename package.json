@@ -1,6 +1,6 @@
 {
   "name": "@0xdoublesharp/sloth-vdf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sloth sequential delay evaluation and verification for TypeScript and Solidity",
   "repository": {
     "type": "git",
@@ -20,6 +20,8 @@
     "test:solidity": "node scripts/tasks.mjs solidity",
     "test:fuzz": "node scripts/tasks.mjs fuzz",
     "test:invariant": "node scripts/tasks.mjs invariant",
+    "test:formal": "node scripts/formal.mjs",
+    "test:deep": "node scripts/formal.mjs --deep",
     "coverage": "node scripts/tasks.mjs coverage",
     "benchmark": "node scripts/tasks.mjs benchmark",
     "pack": "node scripts/tasks.mjs pack"

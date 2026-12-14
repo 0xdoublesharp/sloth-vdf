@@ -7,22 +7,16 @@ solc_version = "0.8.19"
 evm_version = "paris"
 optimizer = true
 optimizer_runs = 999999
-# pnpm scripts override these with a separate directory for each checkout.
-out = "/Volumes/Scratch/sloth-vdf/build/default/out"
-cache_path = "/Volumes/Scratch/sloth-vdf/build/default/cache"
-test_failures_file = "/Volumes/Scratch/sloth-vdf/build/default/cache/test-failures"
 gas_snapshot_emit = false
 
 [profile.default.fuzz]
 runs = 512
-failure_persist_dir = "/Volumes/Scratch/sloth-vdf/build/default/cache/fuzz"
 
 [profile.default.invariant]
 runs = 128
 depth = 64
 fail_on_revert = true
 show_metrics = true
-failure_persist_dir = "/Volumes/Scratch/sloth-vdf/build/default/cache/invariant"
 
 [profile.deep.fuzz]
 runs = 4096

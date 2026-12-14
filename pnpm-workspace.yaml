@@ -1,6 +1,3 @@
 allowBuilds:
   '@0xdoublesharp/abi-typegen': true
-storeDir: /Volumes/Scratch/sloth-vdf/pnpm/store
-virtualStoreDir: /Volumes/Scratch/sloth-vdf/pnpm/virtual-store/${PWD}
-cacheDir: /Volumes/Scratch/sloth-vdf/pnpm/cache
 saveExact: true

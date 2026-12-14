@@ -10,7 +10,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#using-the-library">Usage</a> ·
-  <a href="#testing">Testing</a>
+  <a href="#testing">Testing</a> ·
+  <a href="#formal-verification">Formal verification</a>
 </p>
 
 Sloth VDF pairs an off-chain TypeScript evaluator with a Solidity verifier. It lets an EVM application lock choices before a future seed becomes available and verify the result on-chain. Both evaluation time and verification gas grow with the iteration count.
@@ -22,14 +23,14 @@ Sloth VDF pairs an off-chain TypeScript evaluator with a Solidity verifier. It l
 ### Install the package
 
 ```sh
-pnpm add @0xdoublesharp/sloth-vdf@0.1.0
+pnpm add @0xdoublesharp/sloth-vdf@0.1.1
 ```
 
-The package includes the TypeScript evaluator, Solidity sources, and generated viem bindings. Install `viem` if you use the generated bindings. Consumers do not need Foundry or a Scratch volume to use the published package.
+The package includes the TypeScript evaluator, Solidity sources, and generated viem bindings. Install `viem` if you use the generated bindings. Foundry is only needed for development.
 
 ### Develop from source
 
-Use a supported even-numbered release of **Node.js 22.12+**, **pnpm 12.29.0**, [Foundry](https://getfoundry.sh/introduction/installation/) with `forge` and `anvil` on your PATH, and a mounted `/Volumes/Scratch`. The [release workflow](.github/workflows/publish.yml) pins the toolchain and tests both Solidity 0.8.19 and 0.9.0.
+Use a supported even-numbered release of **Node.js 22.12+**, **pnpm 12.29.0**, and [Foundry](https://getfoundry.sh/introduction/installation/) with `forge` and `anvil` on your PATH. The [release workflow](.github/workflows/publish.yml) pins the toolchain and tests both Solidity 0.8.19 and 0.9.0.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -37,7 +38,7 @@ pnpm build
 pnpm test
 ```
 
-The build compiles Solidity, runs **abi-typegen** to generate viem bindings, and builds the TypeScript package. Build artifacts, generated files, dependency contents, and coverage reports live on Scratch. The checkout contains small links to `dist`, `sdk`, and dependencies for normal local imports.
+The build compiles Solidity, runs **abi-typegen** to generate viem bindings, and builds the TypeScript package. The `dist` and `sdk` links expose the compiled package and generated bindings.
 
 The package supports native ESM and CommonJS. From CommonJS, use `const sloth = require('@0xdoublesharp/sloth-vdf').default`.
 
@@ -159,19 +160,61 @@ The suites cover the following behaviors.
 
 Coverage commands fail if production TypeScript statements, lines, functions, or branches are uncovered, or production Solidity lines, functions, or branches are uncovered. Coverage measures exercised code. The delay assumption requires independent analysis.
 
-Use `pnpm run pack` to create a publishable tarball under Scratch. The command extracts the archive and checks both TypeScript declarations and runtime imports with native ESM and CommonJS consumers.
+Use `pnpm run pack` to create a publishable tarball in `.sloth/build/packages/` by default. The command extracts the archive and checks both TypeScript declarations and runtime imports with native ESM and CommonJS consumers.
+
+## Formal verification
+
+For valid inputs, the Lean model proves that **verification accepts exactly the result of computation**. At the same prime and round count, two valid seeds give the same proof exactly when they are equal modulo that prime.
+
+Lean [proves the example modulus `2^256 - 189` is prime](verification/Prime.lean) by checking a recursive Lucas certificate in the kernel. For custom moduli, callers must supply a trusted prime greater than 3 and congruent to 3 modulo 4. The runtime checks only its size and congruence.
+
+| Check | Guarantee |
+| --- | --- |
+| [Lean 4 arithmetic](verification/Sloth.lean) | Every round stays in `1..p-1` and reverses exactly, including both XOR fallback cases and both root signs. The proofs cover arbitrary round counts, modular exponentiation, Solidity's mask and exponent shortcuts, and the TypeScript addition chain. |
+| [Lean 4 implementation models](verification/Word.lean) | For valid inputs, the 256-bit evaluator agrees with the bigint evaluator. The verifier's acceptance condition agrees with the arithmetic model for all decoded words. The proof accounts for the 512-bit intermediate in `mulmod`, parity, XOR and unchecked subtraction. A [source check](scripts/chain.mjs) translates the TypeScript `exampleRoot` operations into Lean and checks their equality with the proved addition chain. |
+| [Lean 4 draw](verification/RandomVDF.lean) | The `success` theorem characterizes when deployment, finalization and settlement all succeed. It covers the 1–10,000 iteration limit, nonzero commitment and block hash, checked block arithmetic, seed reduction and the exact proof for any digest. |
+| [TLA+](verification/Draw.tla) and [TLAPS proofs](verification/DrawProofs.tla) | For one deployed draw, finalization requires an available hash and a call from target + 1 through target + 256. Expiry is permanent. A locked seed cannot change. Only its unique proof can settle the draw, even after the window closes. Once recorded, the proof cannot change. |
+| [TLC model checking](verification/DrawMC.tla) | Explores every height through target + 257 with two possible seeds and distinct results. Checks which calls are enabled, including missing hashes and incorrect proofs. With advancing blocks and fair proof submission, every draw eventually expires or settles. |
+
+The TLA+ model uses unbounded block heights and represents verification by the unique result proved in Lean. Its safety proofs allow indefinite inactivity. Eventual settlement of a finalized draw assumes weak fairness, meaning that a continuously enabled valid submission eventually happens. There is no assumption that anyone finalizes in time.
+
+### Run locally
+
+Follow [Develop from source](#develop-from-source). Install Elan with the [pinned Lean toolchain](verification/lean-toolchain), TLAPS (`tlapm` with the SMT and PTL backends), Java 21 and `tla2tools.jar`. Set `TLA2TOOLS_JAR` to the path of that JAR.
+
+```sh
+pnpm run test:formal
+```
+
+This opt-in command checks the proofs, explores the model, and runs `pnpm test` with additional [Lean-generated cases](verification/Vectors.lean). The cases compare both evaluation and proof acceptance with TypeScript and compiled Solidity on local Anvil. They include complete small fields, reduced seeds, invalid inputs and 256-bit boundaries.
+
+The Lean and TLA+ proofs cover models. They treat the block hash and Keccak digest as inputs. They do not establish whole-program or compiler equivalence, entropy quality, resistance to reorgs, gas costs, or a minimum solving time.
+
+### Deep validation
+
+Run `pnpm run test:deep` for the formal checks above and the additional checks below. This local command also needs Python 3.12, `uvx` and the Solidity compilers listed below. The first run can download Halmos and the compilers. The ordinary test and publish commands do not run this suite.
+
+| Check | Coverage |
+| --- | --- |
+| [Compiler and gas matrix](scripts/matrix.mjs) | Checks artifact metadata and runs the Lean cases against each compiled harness on Anvil. Solidity 0.8.19 targets Paris with 200 and 999,999 optimizer runs. Solidity 0.9.0 targets Paris with 999,999 runs and Cancun with 200. The library alone also compiles with 0.8.4 targeting Istanbul and runs on Paris. |
+| [Extended fuzzing and invariants](scripts/campaign.mjs) | Runs 4,096 cases per fuzz property and 8,192 sequences of 128 lifecycle calls. Checks the actual Forge counts, zero handler reverts and participation of all four actions. |
+| [Independent Python oracle](verification/differential/reference.py) | Compares the built TypeScript package and compiled Solidity with Python on 100,226 inputs across 83 primes. Checks evaluation and both a valid and an invalid proof per input. Small fields use exhaustive signed-square tables. Large fields use Euler's criterion and Python's modular exponentiation. |
+| [Mutation testing](verification/mutations/cases.mjs) | Changes one expression at a time in isolated copies of the TypeScript evaluator, Solidity library and example contract. Each of 42 changes must fail a designated test that passes on the original code. |
+| [Halmos](verification/halmos/SlothSymbolic.t.sol) | Checks compiled Solidity for invalid inputs, one forward round over all nonzero seeds modulo 11, one reverse round at the example prime and draw transitions. Settlement starts with a stored seed. Finalization is checked separately. The [runner](scripts/symbolic.mjs) rejects missing checks, blocked paths and loop truncation. |
+
+For the example contract, the matrix measures successful `prove()` transactions at 1, 1,000, 5,000 and 10,000 rounds. The respective gas ceilings are 60,000, 330,000, 1,550,000 and 3,000,000. These are regression checks on local draws. Measure the intended deployment separately.
 
 ## Publishing
 
 The [publish workflow](.github/workflows/publish.yml) uses the npm trusted publisher configured for `0xdoublesharp/sloth-vdf` and `publish.yml`. It publishes with GitHub OIDC and provenance; no npm token is needed.
 
 1. Bump `package.json` to a new version, commit it, and push it to GitHub.
-2. Create and push a matching tag, such as `v0.1.0` for version `0.1.0`.
+2. Create and push a matching tag, such as `v0.1.1` for version `0.1.1`.
 3. Publish a GitHub release for that tag. The workflow tests the code, checks coverage, builds the tarball, and publishes it to npm.
 
 Stable releases use npm's `latest` tag. Versions with a prerelease suffix, or releases marked as prereleases on GitHub, use `next`. The workflow rejects release tags that do not match the package version.
 
-To validate the workflow without publishing, open **Actions → Publish to npm → Run workflow** and leave **dry_run** enabled. Dry runs use a temporary prerelease version in the Scratch tarball, so npm can validate an already-published source version. A manual run with `dry_run` disabled must select a matching version tag. The workflow does not change the repository's version or create releases automatically.
+To validate the workflow without publishing, open **Actions → Publish to npm → Run workflow** and leave **dry_run** enabled. Dry runs assign a temporary prerelease version to the tarball so npm can validate a version that has already been published. A manual run with `dry_run` disabled must select a matching version tag. The workflow does not change the repository's version or create releases automatically.
 
 ## Security model
 
