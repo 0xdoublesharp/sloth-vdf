@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // https://eprint.iacr.org/2015/366.pdf
 
-pragma solidity ^0.8.4;
+pragma solidity >=0.8.4 <0.10.0;
 
 library SlothVDF {
     error InvalidParameters();

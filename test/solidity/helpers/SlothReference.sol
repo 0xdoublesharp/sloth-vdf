@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.19;
+pragma solidity >=0.8.19 <0.10.0;
 
 // Independent oracle: Euler's criterion selects +/- input before the EVM modexp
 // precompile extracts a root. It does not call the implementation under test.

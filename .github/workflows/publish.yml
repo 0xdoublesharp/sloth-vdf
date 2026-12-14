@@ -97,6 +97,7 @@ jobs:
 
       - name: Run tests and check coverage
         run: |
+          pnpm test:solidity --use 0.9.0
           pnpm test
           pnpm coverage
 

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { build, env, linkOutput, reports, root } from './paths.mjs';
 
 const [task, ...args] = process.argv.slice(2);
-function run(command, parameters, cwd = root) {
-  const result = spawnSync(command, parameters, { cwd, env, stdio: 'inherit' });
+function run(command, parameters, cwd = root, environment = env) {
+  const result = spawnSync(command, parameters, { cwd, env: environment, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} exited with ${result.status ?? result.signal}`);
 }
@@ -13,6 +13,20 @@ function tsc(parameters) {
   run('pnpm', ['exec', 'tsc', ...parameters]);
 }
 function forge(parameters) {
+  // Compiler overrides can emit a second artifact for the same contract. Keep
+  // these test runs out of the directory consumed by abi-typegen and Anvil.
+  const useIndex = parameters.indexOf('--use');
+  const compiler =
+    useIndex === -1 ? parameters.find((arg) => arg.startsWith('--use='))?.slice(6) : parameters[useIndex + 1];
+  if (compiler) {
+    const suffix = compiler.replace(/[^a-zA-Z0-9.-]/g, '_');
+    run('forge', parameters, root, {
+      ...env,
+      FOUNDRY_OUT: join(build, 'out-' + suffix),
+      FOUNDRY_CACHE_PATH: join(build, 'cache-' + suffix),
+    });
+    return;
+  }
   run('forge', parameters);
 }
 function compile() {
