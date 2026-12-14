@@ -7,6 +7,20 @@ const PRIME = (1n << 256n) - 189n;
 const LIMIT = 1n << 256n;
 
 describe('Sloth evaluation and verification', () => {
+  it('preserves the example prime proof format for the documented seed', () => {
+    const seed = 123456789n;
+    const vectors = [
+      [1n, 0xfb7ea9e339f63a9ea5032b9f9da3122c7e5e8e1799561e55e4b492d677d0a3d1n],
+      [2n, 0x7060d701ec36a3b22d8a2ed82ba80301ae86d575f0e392e76d23aec02801a975n],
+      [1000n, 0xc422ee5877943c8b1b0ec2612416a0d3cae8546283d080047cacaefbd1544270n],
+    ];
+    for (const [rounds, expected] of vectors) {
+      expect(reference(seed, PRIME, rounds)).toBe(expected);
+      expect(sloth.computeBeacon(seed, PRIME, rounds)).toBe(expected);
+      expect(sloth.verifyBeacon(expected, seed, PRIME, rounds)).toBe(true);
+    }
+  });
+
   it('rejects non-bigint arguments from JavaScript without coercing them', () => {
     const invalid: unknown[] = [1, 1.2, 11, true, '11', null, undefined, {}, Symbol('invalid')];
     for (const value of invalid) {

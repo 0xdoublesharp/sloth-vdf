@@ -1,4 +1,5 @@
 const UINT256_LIMIT = 1n << 256n;
+const EXAMPLE_PRIME = UINT256_LIMIT - 189n;
 
 const modulusExponent = (base: bigint, exponent: bigint, modulus: bigint) => {
   let result = 1n;
@@ -9,6 +10,28 @@ const modulusExponent = (base: bigint, exponent: bigint, modulus: bigint) => {
     base = (base * base) % modulus;
   }
   return result;
+};
+
+// Given x^a and x^b, return x^(a * 2^bits + b) in the example field.
+const squareAndMultiply = (value: bigint, bits: number, factor: bigint) => {
+  for (let i = 0; i < bits; ++i) value = (value * value) % EXAMPLE_PRIME;
+  return (value * factor) % EXAMPLE_PRIME;
+};
+
+// Fixed addition chain for (p + 1) / 4 = 2^254 - 47. Each mN is x^(2^N - 1).
+const exampleRoot = (x: bigint) => {
+  const m2 = squareAndMultiply(x, 1, x);
+  const m3 = squareAndMultiply(m2, 1, x);
+  const m4 = squareAndMultiply(m3, 1, x);
+  const m7 = squareAndMultiply(m4, 3, m3);
+  const m14 = squareAndMultiply(m7, 7, m7);
+  const m28 = squareAndMultiply(m14, 14, m14);
+  const m31 = squareAndMultiply(m28, 3, m3);
+  const m62 = squareAndMultiply(m31, 31, m31);
+  const m124 = squareAndMultiply(m62, 62, m62);
+  const m248 = squareAndMultiply(m124, 124, m124);
+  // (2^248 - 1) * 64 + 2 + 15 = 2^254 - 47.
+  return squareAndMultiply(squareAndMultiply(m248, 5, x), 1, m4);
 };
 
 const positiveUint256 = (value: unknown): value is bigint =>
@@ -35,7 +58,7 @@ const sloth = {
     let beacon = seed % prime;
     for (let i = 0n; i < iterations; ++i) {
       const input = permute(beacon, mask, prime);
-      let root = modulusExponent(input, exponent, prime);
+      let root = prime === EXAMPLE_PRIME ? exampleRoot(input) : modulusExponent(input, exponent, prime);
       const residue = (root * root) % prime === input;
       if (((root & 1n) === 0n) !== residue) root = prime - root;
       beacon = root;
