@@ -179,7 +179,9 @@ A valid proof establishes the correct result for the seed and iteration count. I
 
 Fix the seed independently of the prover. Because verification reverses the rounds, a prover who chooses both seed and output can construct a matching pair cheaply. V2 removes caller-specific seeds, redraws and exclusive submission rights. Your application must still enforce the committed choices, bind exactly one deployment to the draw and prevent late entries. The example handles no funds.
 
-A block producer can influence the target hash. Censorship or inactivity can prevent timely finalization. A participant who can choose between different deployments or profit from expiry can still bias settlement. A VDF adds computation to its input and cannot make a biased entropy source fair. Use an independently secured source of randomness for high-value draws.
+A fast solver can learn the result before other participants. Lock cancellation rights and any side bets before the target block. A producer that can solve within its block proposal or reorganization window may selectively withhold a block. Account for the chain's finality rules when acting on a result.
+
+Anyone can pay to finalize the seed, but censorship or inactivity can still cause expiry. Ensure someone has an incentive to finalize and that nobody benefits from forcing expiry. Once the seed is finalized, proof submission has no deadline. Use an independently secured source of randomness for high-value draws. A VDF cannot make a biased entropy source fair.
 
 The repaired implementation restores the inter-round permutation and root-sign rules. It removes the direct exponent-collapse shortcut in the older implementation. Sloth still relies on computational assumptions, and [research on algebraic delay functions](https://eprint.iacr.org/2024/873) motivates conservative calibration and independent cryptographic review.
 
