@@ -7,6 +7,20 @@ const PRIME = (1n << 256n) - 189n;
 const LIMIT = 1n << 256n;
 
 describe('Sloth evaluation and verification', () => {
+  it('rejects non-bigint arguments from JavaScript without coercing them', () => {
+    const invalid: unknown[] = [1, 1.2, 11, true, '11', null, undefined, {}, Symbol('invalid')];
+    for (const value of invalid) {
+      const arg = value as bigint;
+      expect(() => sloth.computeBeacon(arg, 11n, 2n)).toThrow(RangeError);
+      expect(() => sloth.computeBeacon(3n, arg, 2n)).toThrow(RangeError);
+      expect(() => sloth.computeBeacon(3n, 11n, arg)).toThrow(RangeError);
+      expect(sloth.verifyBeacon(arg, 3n, 11n, 2n)).toBe(false);
+      expect(sloth.verifyBeacon(4n, arg, 11n, 2n)).toBe(false);
+      expect(sloth.verifyBeacon(4n, 3n, arg, 2n)).toBe(false);
+      expect(sloth.verifyBeacon(4n, 3n, 11n, arg)).toBe(false);
+    }
+  });
+
   it('matches the independent definition over complete small fields', () => {
     for (const prime of [7n, 11n, 19n, 23n, 31n, 43n, 59n, 67n, 71n, 79n, 83n, 103n, 107n, 127n, 131n, 139n]) {
       for (let seed = 1n; seed < prime; ++seed) {
