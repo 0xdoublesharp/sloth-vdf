@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.0
+
+### Migrating the example
+
+- Replace `RandomVDFv1` and `getRandomVDFv1Contract` with `RandomVDFv2` and `getRandomVDFv2Contract`. V2 requires a new deployment. Existing contracts keep their original behavior.
+- Pass `(iterations, commitment)` to the constructor. Deployment fixes one draw and its target block. Remove `createSeed()` and replace the account-indexed reads with `seedBlock()` and `seed()`.
+- Lock one deployment address and the complete choice set before the target block. Anyone may finalize during the following 256 blocks and anyone may prove the shared result. An unfinalized draw expires permanently. Applications must define what happens on expiry.
+- V2 limits verification to 1–10,000 rounds. Calibrate against the fastest solvers and the target chain's gas budget. See the [security model](README.md#security-model).
+
+### Library and tooling
+
+- Preserve the 0.0.3 and 0.0.4 proof format. Speed up the JavaScript evaluator for the example prime and reduce Solidity verification gas for full-width primes.
+- Reject non-bigint JavaScript arguments, correct modular exponentiation modulo one and support native Node ESM imports alongside CommonJS.
+- Refresh dependencies and CI tools, add Solidity 0.9 compatibility checks and test both module formats against the packaged tarball.
+
 ## 0.0.4
 
 ### Changes

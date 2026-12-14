@@ -13,23 +13,23 @@
   <a href="#testing">Testing</a>
 </p>
 
-Sloth VDF pairs an off-chain TypeScript evaluator with an inexpensive Solidity verifier. It is intended for EVM applications that lock a decision before a result can be computed, including applications on fast chains such as Sonic and HyperEVM.
+Sloth VDF pairs an off-chain TypeScript evaluator with a Solidity verifier. It lets an EVM application lock choices before a future seed becomes available and verify the result on-chain. Both evaluation time and verification gas grow with the iteration count.
 
-**Version 0.0.3 repaired the Sloth rounds; 0.0.4 uses the same proof format.** Proofs from `0.0.2` and earlier are incompatible. Upgrade the evaluator and Solidity verifier together, and recompute proofs with the repaired implementation. See the [release notes](CHANGELOG.md).
+**Version 0.1.0 replaces the example contract and its bindings.** The library still accepts proofs from `0.0.3` and `0.0.4`. Recompute older proofs. See the [migration notes](CHANGELOG.md).
 
 ## Quick start
 
 ### Install the package
 
 ```sh
-pnpm add @0xdoublesharp/sloth-vdf@0.0.4
+pnpm add @0xdoublesharp/sloth-vdf@0.1.0
 ```
 
 The package includes the TypeScript evaluator, Solidity sources, and generated viem bindings. Install `viem` if you use the generated bindings. Consumers do not need Foundry or a Scratch volume to use the published package.
 
 ### Develop from source
 
-You need **Node.js 22.12+** on a supported even-numbered release, **pnpm 12.18**, [Foundry 1.8.3+](https://getfoundry.sh/introduction/installation/) with `forge` and `anvil` on your PATH, and a mounted `/Volumes/Scratch`. CI uses Node.js 24, Foundry 1.8.5 for Anvil, and prebuilt forgeds pinned to commit `4ca15fcba25aa61a1b436d28b428e30b459f3d56` through [Setup forgeds and Solar](https://github.com/marketplace/actions/setup-forgeds-and-solar) for compilation and tests.
+Use a supported even-numbered release of **Node.js 22.12+**, **pnpm 12.29.0**, [Foundry](https://getfoundry.sh/introduction/installation/) with `forge` and `anvil` on your PATH, and a mounted `/Volumes/Scratch`. The [release workflow](.github/workflows/publish.yml) pins the toolchain and tests both Solidity 0.8.19 and 0.9.0.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -39,30 +39,24 @@ pnpm test
 
 The build compiles Solidity, runs **abi-typegen** to generate viem bindings, and builds the TypeScript package. Build artifacts, generated files, dependency contents, and coverage reports live on Scratch. The checkout contains small links to `dist`, `sdk`, and dependencies for normal local imports.
 
-TypeScript 7 builds the evaluator and generated bindings with separate project configurations. Both emit CommonJS modules and type declarations. Tests use bundler module resolution.
+The package supports native ESM and CommonJS. From CommonJS, use `const sloth = require('@0xdoublesharp/sloth-vdf').default`.
 
 ## How it works
 
 ```text
-Commit choices       Obtain the seed          Compute off-chain       Verify on-chain
-createSeed()   ───►   finalizeSeed()    ───►    computeBeacon()   ───►   prove()
-                     after a future block     sequential rounds       reverse the rounds
+Lock choices       Record the seed      Compute off-chain      Verify on-chain
+deploy v2     ──►  finalizeSeed()  ──►  computeBeacon()   ──►  prove()
 ```
 
 A Sloth round applies a reversible bit permutation, then a modular square-root permutation. Each round depends on the previous output. Verification runs backwards using a modular square and the inverse permutation. The signed root convention gives each seed a unique accepted output.
 
-The [example contract](contracts/examples/RandomVDFv1.sol) makes the seed available **after** the request:
+The [example contract](contracts/examples/RandomVDFv2.sol) represents **one draw per deployment**.
 
-| Step | Action | What becomes fixed |
-| --- | --- | --- |
-| 1 | Deploy `RandomVDFv1(iterations)` | The work required for every proof |
-| 2 | Call `createSeed()` | The caller and the next block used for entropy |
-| 3 | Wait until that block is complete, then call `finalizeSeed()` | A nonzero seed bound to the caller, contract, chain, and target block hash |
-| 4 | Read the seed, compute the result, and call `prove(result)` | The verified result; the example then closes |
+1. Lock the complete set of choices and rules. For example, hash the ABI encoding of a unique draw ID, the ordered entries and the payout rules. Deploy `RandomVDFv2(iterations, commitment)` with this nonzero `bytes32` hash. Bind your application to that deployment in the same transaction.
+2. The target `seedBlock()` is the block after deployment. Anyone can call `finalizeSeed()` from target + 1 through target + 256 inclusive. The contract hashes its address, chain ID, commitment, target height and target block hash into one shared nonzero seed.
+3. Anyone can read `seed()`, compute the result and call `prove(result)`. Only the unique valid proof can close the draw. The submitter has no special rights. A finalized seed remains usable after the block hash window closes.
 
-Finalize within **256 blocks** of the target height, while its hash remains available. A pending seed cannot be replaced; an expired request that was never finalized may be restarted. The example accepts one global result and does not accept ETH.
-
-**The delay starts when the target block hash becomes available.** Anyone can derive the seed at that point, even before `finalizeSeed()` is called.
+**The computation can begin as soon as the target hash is known.** Arrange for an independent party to finalize promptly. If nobody finalizes in time, `expired()` stays true permanently. Define a terminal policy such as refunds before accepting entries. Never replace a missed draw with a fresh attempt for the same entries.
 
 ## Using the library
 
@@ -87,46 +81,54 @@ import {SlothVDF} from '@0xdoublesharp/sloth-vdf/contracts/SlothVDF.sol';
 bool valid = SlothVDF.verify(result, seed, prime, iterations);
 ```
 
-Both implementations use the same rules:
+Both implementations require a **trusted prime** greater than 3 and congruent to 3 modulo 4. They check its shape without testing primality. Use a large field for delay applications. Small fields can have short cycles.
 
-- Supply a **trusted prime** greater than 3 and congruent to 3 modulo 4. Checks validate its shape, not its primality.
-- Use positive iterations and uint256 inputs. A seed must be nonzero modulo the prime.
-- Submit a canonical result between `1` and `prime - 1`.
+- Supply positive uint256 iterations and a uint256 seed that is nonzero modulo the prime. A canonical result lies between `1` and `prime - 1`.
+- Pass every JavaScript argument as a `bigint`. Invalid inputs cause `computeBeacon` to throw a `RangeError` and `verifyBeacon` to return `false`.
+- Bound untrusted iteration counts before calling either synchronous method. Use a worker for long evaluations. Solidity integrations should also cap iterations before calling the library.
 
-`SlothVDF.compute()` is available in Solidity for integrations that need it. Computing off-chain avoids its execution cost.
+`SlothVDF.compute()` is available for integrations that need on-chain evaluation. Off-chain evaluation saves gas.
 
 ### Generated viem bindings
 
-`pnpm typegen` generates the example ABI and typed client helpers. Local tests import them from `sdk`; built packages export them from `@0xdoublesharp/sloth-vdf/contracts`.
+Use the address of the draw that was bound to the application at deployment. The example assumes configured viem clients, a signer and a chain.
 
 ```ts
 import sloth from '@0xdoublesharp/sloth-vdf';
-import { getRandomVDFv1Contract } from '@0xdoublesharp/sloth-vdf/contracts';
+import { getRandomVDFv2Contract } from '@0xdoublesharp/sloth-vdf/contracts';
 
-const reads = getRandomVDFv1Contract(address, publicClient);
-const writes = getRandomVDFv1Contract(address, walletClient);
+const reads = getRandomVDFv2Contract(address, publicClient);
+const writes = getRandomVDFv2Contract(address, walletClient);
+const target = await reads.read.seedBlock();
 
-await publicClient.waitForTransactionReceipt({
-  hash: await writes.write.createSeed({ account, chain }),
-});
-// Wait until the current block number is greater than reads.read.seedBlocks([account]).
-await publicClient.waitForTransactionReceipt({
-  hash: await writes.write.finalizeSeed({ account, chain }),
-});
+while ((await publicClient.getBlockNumber({ cacheTime: 0 })) <= target) {
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+}
+if (await reads.read.expired()) throw new Error('Draw expired');
+if ((await reads.read.seed()) === 0n) {
+  const hash = await writes.write.finalizeSeed({ account, chain });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error('Finalization reverted');
+}
 
-const seed = await reads.read.seeds([account]);
-const prime = await reads.read.prime();
-const iterations = await reads.read.iterations();
-const result = sloth.computeBeacon(seed, prime, iterations);
-
-await publicClient.waitForTransactionReceipt({
-  hash: await writes.write.prove([result], { account, chain }),
-});
+if (!(await reads.read.proven())) {
+  const seed = await reads.read.seed();
+  const prime = await reads.read.prime();
+  const iterations = await reads.read.iterations();
+  if (iterations > 10_000n) throw new Error('Unexpected work limit');
+  const result = sloth.computeBeacon(seed, prime, iterations);
+  const hash = await writes.write.prove([result], { account, chain });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error('Proof submission reverted');
+}
+const outcome = await reads.read.proof();
 ```
+
+If another account finalizes or proves first, your write can revert. Read the same draw again and resume from its current state.
 
 ## Choosing a delay
 
-Iterations specify work, not seconds. Start with a local measurement:
+Iterations measure work. Start with a local measurement.
 
 ```sh
 pnpm benchmark 1000
@@ -134,7 +136,7 @@ pnpm benchmark 1000
 
 Increase the count to increase sequential work. Then benchmark optimized native solvers, account for specialized hardware and known cryptanalytic speedups, and choose a safety margin for your application. JavaScript timings cannot establish a guaranteed minimum delay.
 
-Verification gas also grows with the iteration count. Measure `prove()` on the target network. HyperEVM has separate small and large block gas budgets, so a transaction that fits one may not fit the other. See the [HyperEVM block documentation](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/hyperevm/dual-block-architecture).
+The v2 example accepts 1 through 10,000 iterations and targets a 3 million gas budget for verification. The library leaves that policy to the caller. Measure `prove()` on the target network. HyperEVM has separate small and large block gas budgets, so a transaction that fits one may not fit the other. See the [HyperEVM block documentation](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/hyperevm/dual-block-architecture).
 
 ## Testing
 
@@ -147,24 +149,24 @@ FOUNDRY_PROFILE=deep pnpm test:fuzz
 FOUNDRY_PROFILE=deep pnpm test:invariant
 ```
 
-The suites check:
+The suites cover the following behaviors.
 
 - Agreement with an independent mathematical implementation, including exhaustive small fields and 256-bit boundary inputs.
 - Exact proof acceptance, malformed inputs, canonical output rules, and modular exponentiation.
-- Future-block timing, expiry boundaries, account binding, locked seeds, and single-result finality.
-- Randomized sequences of requests, block advances, finalizations, submissions, and new example deployments against a separate lifecycle model.
-- TypeScript/Solidity agreement and the full 1,000-round flow through generated viem bindings on local Anvil.
+- Future-block timing, expiry boundaries, permissionless settlement, locked seeds, and single-result finality.
+- Randomized sequences of block advances, finalizations, submissions, and new example deployments against a separate lifecycle model.
+- TypeScript/Solidity agreement and gas budgets at 1,000 and 10,000 rounds through generated viem bindings on local Anvil.
 
-Coverage commands fail if production TypeScript statements, lines, functions, or branches are uncovered, or production Solidity lines, functions, or branches are uncovered. Passing coverage measures exercised code; it does not prove the cryptographic delay assumption.
+Coverage commands fail if production TypeScript statements, lines, functions, or branches are uncovered, or production Solidity lines, functions, or branches are uncovered. Coverage measures exercised code. The delay assumption requires independent analysis.
 
-Use `pnpm run pack` to create a publishable tarball under Scratch. It stages real build files, so the package does not depend on checkout symlinks.
+Use `pnpm run pack` to create a publishable tarball under Scratch. The command extracts the archive and checks both TypeScript declarations and runtime imports with native ESM and CommonJS consumers.
 
 ## Publishing
 
 The [publish workflow](.github/workflows/publish.yml) uses the npm trusted publisher configured for `0xdoublesharp/sloth-vdf` and `publish.yml`. It publishes with GitHub OIDC and provenance; no npm token is needed.
 
 1. Bump `package.json` to a new version, commit it, and push it to GitHub.
-2. Create and push a matching tag, such as `v0.0.4` for version `0.0.4`.
+2. Create and push a matching tag, such as `v0.1.0` for version `0.1.0`.
 3. Publish a GitHub release for that tag. The workflow tests the code, checks coverage, builds the tarball, and publishes it to npm.
 
 Stable releases use npm's `latest` tag. Versions with a prerelease suffix, or releases marked as prereleases on GitHub, use `next`. The workflow rejects release tags that do not match the package version.
@@ -175,9 +177,9 @@ To validate the workflow without publishing, open **Actions → Publish to npm �
 
 A valid proof establishes the correct result for the seed and iteration count. It does **not** establish the exact moment a participant learned that result.
 
-For the intended commit-before-outcome behavior, the application must lock every outcome-dependent choice before the entropy exists. The example marks that integration point in `createSeed()`. It does not implement a wager or enforce an application-specific commitment.
+Fix the seed independently of the prover. Because verification reverses the rounds, a prover who chooses both seed and output can construct a matching pair cheaply. V2 removes caller-specific seeds, redraws and exclusive submission rights. Your application must still enforce the committed choices, bind exactly one deployment to the draw and prevent late entries. The example handles no funds.
 
-A future block hash also has assumptions: block producers can influence it, users can create requests from several accounts, and solvers can withhold unfavorable results. This example is not a complete unbiased lottery or production randomness service. Chain finality alone does not resolve those incentives.
+A block producer can influence the target hash. Censorship or inactivity can prevent timely finalization. A participant who can choose between different deployments or profit from expiry can still bias settlement. A VDF adds computation to its input and cannot make a biased entropy source fair. Use an independently secured source of randomness for high-value draws.
 
 The repaired implementation restores the inter-round permutation and root-sign rules. It removes the direct exponent-collapse shortcut in the older implementation. Sloth still relies on computational assumptions, and [research on algebraic delay functions](https://eprint.iacr.org/2024/873) motivates conservative calibration and independent cryptographic review.
 
