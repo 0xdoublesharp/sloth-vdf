@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { build, env, linkOutput, reports, root } from './paths.mjs';
 
@@ -49,12 +59,43 @@ function typegen() {
     '--clean',
   ]);
 }
+// The TypeScript compiler and cpSync both leave deleted or renamed files behind.
+function freshOutput(name) {
+  const directory = join(build, name);
+  if (realpathSync(build) !== build || (existsSync(directory) && realpathSync(directory) !== directory)) {
+    throw new Error(`Refusing to clear linked build output: ${directory}`);
+  }
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory);
+  return directory;
+}
 function buildPackage() {
   compile();
   typegen();
-  linkOutput('dist', join(build, 'dist'));
-  tsc(['--project', 'tsconfig.json', '--outDir', join(build, 'dist')]);
-  tsc(['--project', 'tsconfig.contracts.json', '--outDir', join(build, 'dist/contracts')]);
+  const dist = freshOutput('dist');
+  linkOutput('dist', dist);
+  tsc(['--project', 'tsconfig.json', '--outDir', dist]);
+  tsc(['--project', 'tsconfig.contracts.json', '--outDir', join(dist, 'contracts')]);
+}
+function checkPackage({ name, version }) {
+  const tarball = join(build, 'packages', `${name.slice(1).replace('/', '-')}-${version}.tgz`);
+  const consumer = mkdtempSync(join(env.TMPDIR, 'package-check-'));
+  try {
+    // Resolve the extracted package as a consumer would. The build's node_modules supplies viem.
+    const installed = join(consumer, 'node_modules', name);
+    mkdirSync(installed, { recursive: true });
+    run('tar', ['-xzf', tarball, '--strip-components=1', '-C', installed]);
+    const sources = ['check-package.mts', 'check-package.cts'].map((file) => {
+      const copy = join(consumer, file);
+      cpSync(join(root, 'scripts', file), copy);
+      return copy;
+    });
+    tsc(['--ignoreConfig', '--module', 'NodeNext', '--strict', '--skipLibCheck', '--types', 'node', ...sources]);
+    run(process.execPath, ['check-package.mjs'], consumer);
+    run(process.execPath, ['check-package.cjs'], consumer);
+  } finally {
+    rmSync(consumer, { recursive: true, force: true });
+  }
 }
 function typescript(coverage = false) {
   run('pnpm', ['exec', 'vitest', 'run', '--configLoader', 'runner', ...(coverage ? ['--coverage'] : [])]);
@@ -131,8 +172,7 @@ switch (task) {
     break;
   case 'pack': {
     buildPackage();
-    const staging = join(build, 'package');
-    mkdirSync(staging, { recursive: true });
+    const staging = freshOutput('package');
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     delete manifest.scripts;
     delete manifest.devDependencies;
@@ -143,6 +183,7 @@ switch (task) {
     cpSync(join(root, 'CHANGELOG.md'), join(staging, 'CHANGELOG.md'));
     cpSync(join(root, 'sloth.svg'), join(staging, 'sloth.svg'));
     run('pnpm', ['pack', '--pack-destination', join(build, 'packages')], staging);
+    checkPackage(manifest);
     break;
   }
   default:

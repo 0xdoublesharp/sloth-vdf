@@ -10,7 +10,7 @@ export default defineConfig({
     hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts'],
+      include: ['src/**/*.{ts,mts}'],
       reportsDirectory: process.env.SLOTH_COVERAGE_DIR,
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: { lines: 100, statements: 100, functions: 100, branches: 100 },

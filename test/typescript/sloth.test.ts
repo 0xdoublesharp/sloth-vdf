@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import sloth from '../../src';
+import esm from '../../src/esm.mjs';
 import { reference } from './reference';
 
 const PRIME = (1n << 256n) - 189n;
 const LIMIT = 1n << 256n;
 
 describe('Sloth evaluation and verification', () => {
+  it('exposes the same evaluator through the ESM entry point', () => {
+    expect(esm).toBe(sloth);
+  });
+
   it('preserves the example prime proof format for the documented seed', () => {
     const seed = 123456789n;
     const vectors = [

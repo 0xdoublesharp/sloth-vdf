@@ -49,7 +49,7 @@ const permute = (value: bigint, mask: bigint, prime: bigint) => {
   return flipped === 0n || flipped >= prime ? value : flipped;
 };
 
-const sloth = {
+export const sloth = {
   computeBeacon(seed: bigint, prime: bigint, iterations: bigint) {
     if (!validParameters(prime, iterations)) throw new RangeError('Invalid Sloth parameters');
     if (!positiveUint256(seed) || seed % prime === 0n) throw new RangeError('Invalid Sloth seed');

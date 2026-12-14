@@ -62,6 +62,10 @@
   ],
   "exports": {
     ".": {
+      "import": {
+        "types": "./dist/esm.d.mts",
+        "default": "./dist/esm.mjs"
+      },
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
