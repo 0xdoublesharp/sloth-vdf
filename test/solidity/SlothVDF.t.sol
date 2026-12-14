@@ -67,6 +67,7 @@ contract SlothVDFTest is Test {
     }
 
     function test_ModularExponentiation() public view {
+        assertEq(harness.pow(3, 0, 1), 0);
         assertEq(harness.pow(0, 0, 11), 1);
         assertEq(harness.pow(0, 1, 11), 0);
         assertEq(harness.pow(3, 2, 11), 9);
@@ -94,7 +95,7 @@ contract SlothVDFTest is Test {
     }
 
     function testFuzz_ModularExponentiation(uint256 base, uint256 exponent, uint256 modulus) public view {
-        modulus = bound(modulus, 2, type(uint256).max);
+        modulus = bound(modulus, 1, type(uint256).max);
         assertEq(harness.pow(base, exponent, modulus), SlothReference.pow(base, exponent, modulus));
     }
 }

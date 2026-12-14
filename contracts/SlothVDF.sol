@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // https://eprint.iacr.org/2015/366.pdf
 
-pragma solidity ^0.8.0;
+pragma solidity ^0.8.4;
 
 library SlothVDF {
     error InvalidParameters();
@@ -18,7 +18,7 @@ library SlothVDF {
         uint16 offset;
     }
 
-    /// @dev verify sloth result proof, starting from seed, over prime , for iterations
+    /// @dev Reverse a canonical proof to a seed fixed independently of the prover.
     /// @param _proof result
     /// @param _seed seed
     /// @param _prime prime
@@ -31,12 +31,14 @@ library SlothVDF {
         if (_seed == 0 || _proof == 0 || _proof >= _prime) return false;
 
         uint256 mask = permutationMask(_prime);
-        uint256 _i = _iterations;
-        while (_i != 0) {
-            --_i;
+        while (_iterations != 0) {
             uint256 squared = mulmod(_proof, _proof, _prime);
-            // Odd roots encode a nonresidue input; even roots encode a residue.
-            _proof = (_proof & 1) == 0 ? squared : _prime - squared;
+            // The counter is positive and mulmod always returns less than _prime.
+            unchecked {
+                --_iterations;
+                // Odd roots encode a nonresidue input; even roots encode a residue.
+                _proof = (_proof & 1) == 0 ? squared : _prime - squared;
+            }
             _proof = permute(_proof, mask, _prime);
         }
 
@@ -45,6 +47,8 @@ library SlothVDF {
 
     /// @dev Flip the lower half of the field's bits, as in the Sloth reference implementation.
     function permutationMask(uint256 _prime) private pure returns (uint256) {
+        // Every full-width prime uses the same low 128 bits.
+        if (_prime >> 255 != 0) return type(uint128).max;
         uint256 bits = 0;
         for (uint256 value = _prime; value != 0; value >>= 1) {
             ++bits;
@@ -61,9 +65,9 @@ library SlothVDF {
     /// @dev pow(base, exponent, modulus)
     /// @param b base
     /// @param e exponent
-    /// @param m modulus
+    /// @param m nonzero modulus
     function bexmod(uint256 b, uint256 e, uint256 m) internal pure returns (uint256 r) {
-        r = 1;
+        r = 1 % m;
 
         for (; e > 0; e >>= 1) {
             if (e & 1 == 1) {
