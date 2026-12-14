@@ -4,9 +4,19 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { createPublicClient, createTestClient, createWalletClient, http, type Abi, type Address, type Hex } from 'viem';
+import {
+  createPublicClient,
+  createTestClient,
+  createWalletClient,
+  http,
+  keccak256,
+  stringToHex,
+  type Abi,
+  type Address,
+  type Hex,
+} from 'viem';
 import { foundry } from 'viem/chains';
-import { getRandomVDFv1Contract, RandomVDFv1Abi } from '../../sdk';
+import { getRandomVDFv2Contract, RandomVDFv2Abi } from '../../sdk';
 import sloth from '../../src';
 
 const PRIME = (1n << 256n) - 189n;
@@ -70,7 +80,9 @@ describe('compiled Solidity and generated viem bindings on Anvil', () => {
       account,
       chain: foundry,
     });
-    harness = (await publicClient.waitForTransactionReceipt({ hash })).contractAddress!;
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    expect(receipt.status).toBe('success');
+    harness = receipt.contractAddress!;
   });
 
   afterAll(async () => {
@@ -108,40 +120,45 @@ describe('compiled Solidity and generated viem bindings on Anvil', () => {
     );
   });
 
-  it('uses generated bindings for the complete commit, future seed, and proof flow', async () => {
-    const compiled = artifact('RandomVDFv1.sol', 'RandomVDFv1');
+  it.each([
+    [1000n, 330_000n],
+    [10_000n, 3_000_000n],
+  ])('settles one shared draw within the gas budget at %s rounds', async (rounds, gasBudget) => {
+    const compiled = artifact('RandomVDFv2.sol', 'RandomVDFv2');
+    const commitment = keccak256(stringToHex('locked draw and choices'));
     const hash = await wallet.deployContract({
-      abi: RandomVDFv1Abi,
+      abi: RandomVDFv2Abi,
       bytecode: compiled.bytecode.object,
-      args: [1000n],
+      args: [rounds, commitment],
       account,
       chain: foundry,
     });
-    const address = (await publicClient.waitForTransactionReceipt({ hash })).contractAddress!;
-    const reader = getRandomVDFv1Contract(address, publicClient);
-    const writer = getRandomVDFv1Contract(address, wallet);
-    await publicClient.waitForTransactionReceipt({ hash: await writer.write.createSeed({ account, chain: foundry }) });
-    expect(await reader.read.seeds([account])).toBe(0n);
+    const deployed = await publicClient.waitForTransactionReceipt({ hash });
+    expect(deployed.status).toBe('success');
+    const address = deployed.contractAddress!;
+    const reader = getRandomVDFv2Contract(address, publicClient);
+    const writer = getRandomVDFv2Contract(address, wallet);
+    const [, finalizer, prover] = await wallet.getAddresses();
+    expect(await reader.read.seed()).toBe(0n);
+    expect(await reader.read.commitment()).toBe(commitment);
+    expect(await reader.read.seedBlock()).toBe(deployed.blockNumber + 1n);
+    expect(await reader.read.iterations()).toBe(rounds);
+    expect(await reader.read.MAX_ITERATIONS()).toBe(10_000n);
     await testClient.mine({ blocks: 2 });
-    await publicClient.waitForTransactionReceipt({
-      hash: await writer.write.finalizeSeed({ account, chain: foundry }),
+    const finalized = await publicClient.waitForTransactionReceipt({
+      hash: await writer.write.finalizeSeed({ account: finalizer, chain: foundry }),
     });
-    const seed = await reader.read.seeds([account]);
+    expect(finalized.status).toBe('success');
+    const seed = await reader.read.seed();
     const prime = await reader.read.prime();
-    const rounds = await reader.read.iterations();
     const proof = sloth.computeBeacon(seed, prime, rounds);
-    const gas = await publicClient.estimateContractGas({
-      address,
-      abi: RandomVDFv1Abi,
-      functionName: 'prove',
-      args: [proof],
-      account,
+    const settled = await publicClient.waitForTransactionReceipt({
+      hash: await writer.write.prove([proof], { account: prover, chain: foundry, gas: gasBudget }),
     });
-    await publicClient.waitForTransactionReceipt({
-      hash: await writer.write.prove([proof], { account, chain: foundry }),
-    });
+    expect(settled.status).toBe('success');
+    expect(settled.gasUsed).toBeLessThan(gasBudget);
     expect(await reader.read.proof()).toBe(proof);
     expect(await reader.read.proven()).toBe(true);
-    console.log(`Local Anvil prove() gas at ${rounds} rounds: ${gas}`);
+    console.log(`Local Anvil prove() gas at ${rounds} rounds: ${settled.gasUsed}`);
   });
 });
