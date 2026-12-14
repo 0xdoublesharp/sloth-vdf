@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -85,6 +86,10 @@ function checkPackage({ name, version }) {
     const installed = join(consumer, 'node_modules', name);
     mkdirSync(installed, { recursive: true });
     run('tar', ['-xzf', tarball, '--strip-components=1', '-C', installed]);
+    const files = readdirSync(join(installed, 'dist'), { recursive: true });
+    if (files.some((file) => file.endsWith('.map'))) {
+      throw new Error('Omit source maps pointing outside the published package.');
+    }
     const sources = ['check-package.mts', 'check-package.cts'].map((file) => {
       const copy = join(consumer, file);
       cpSync(join(root, 'scripts', file), copy);
